@@ -171,11 +171,27 @@ fn parse_post(raw: &str, path: &Path, root: &Path, kind: ContentKind) -> Option<
             None => tags.push(DEFAULT_TAG.to_string()),
         }
     }
+    let mut unique_tags: Vec<String> = Vec::with_capacity(tags.len());
+    for t in tags {
+        if !t.is_empty() && !unique_tags.contains(&t) {
+            unique_tags.push(t);
+        }
+    }
+    let date = fm.date.filter(|d| !d.trim().is_empty()).or_else(|| {
+        std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .map(|t| {
+                chrono::DateTime::<chrono::Local>::from(t)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
+    });
     let meta = PostMeta {
         title: fm.title.unwrap_or_else(|| slug.clone()),
         slug,
-        date: fm.date,
-        tags,
+        date,
+        tags: unique_tags,
         status: fm.status.unwrap_or_else(|| "published".into()),
         kind,
     };

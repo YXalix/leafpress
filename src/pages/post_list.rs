@@ -1,14 +1,30 @@
 use leptos::prelude::*;
+use leptos_router::hooks::{use_navigate, use_query_map};
 
 use crate::api::posts_resource;
 use crate::components::post_card::PostCard;
 use crate::types::PostMeta;
+use crate::util::url_encode;
 
-/// Post list page: supports filtering by tag
+/// Post list page: supports filtering by tag via the shareable ?tag= query param
 #[component]
 pub fn PostList() -> impl IntoView {
     let posts = posts_resource();
-    let filter = RwSignal::new(None::<String>);
+    let query_map = use_query_map();
+    let navigate = use_navigate();
+    let filter = RwSignal::new(
+        query_map
+            .get_untracked()
+            .get("tag")
+            .filter(|t| !t.is_empty()),
+    );
+
+    Effect::new(move || {
+        let tag = query_map.get().get("tag").filter(|t| !t.is_empty());
+        if tag != filter.get_untracked() {
+            filter.set(tag);
+        }
+    });
 
     let tags = Memo::new(move |_| {
         let mut tags: Vec<String> = posts
@@ -23,12 +39,14 @@ pub fn PostList() -> impl IntoView {
         tags
     });
 
+    let navigate_all = navigate.clone();
+
     view! {
         <h1>"文章"</h1>
         <div class="filter-bar">
             <button
                 class=move || if filter.get().is_none() { "chip active" } else { "chip" }
-                on:click=move |_| filter.set(None)
+                on:click=move |_| navigate_all("/posts", Default::default())
             >
                 "全部"
             </button>
@@ -36,10 +54,11 @@ pub fn PostList() -> impl IntoView {
                 tags.get().into_iter().map(|c| {
                     let c2 = c.clone();
                     let c3 = c.clone();
+                    let navigate = navigate.clone();
                     view! {
                         <button
                             class=move || if filter.get().as_deref() == Some(c2.as_str()) { "chip active" } else { "chip" }
-                            on:click=move |_| filter.set(Some(c3.clone()))
+                            on:click=move |_| navigate(&format!("/posts?tag={}", url_encode(&c3)), Default::default())
                         >
                             {c}
                         </button>
