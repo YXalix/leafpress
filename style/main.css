@@ -571,3 +571,48 @@ button, .button {
 /* admin panel's delete button: quiet by default, red text to signal destructiveness */
 .files-del { font-size: 0.78rem; padding: 2px 10px; color: #b91c1c; border-color: color-mix(in srgb, #b91c1c 30%, var(--border)); }
 [data-theme="dark"] .files-del { color: #f87171; border-color: color-mix(in srgb, #f87171 30%, var(--border)); }
+
+/* mermaid diagrams: rendered on demand by the script in main.rs shell();
+   Obsidian-like soft look — centered, gently rounded nodes, clean label backing */
+.mermaid:not([data-mm-done]),
+.mermaid.mermaid-error {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 12px 16px;
+}
+.mermaid[data-mm-done]:not(.mermaid-error) {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  margin: 1.25em 0;
+  padding: 8px 0;
+}
+.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+.mermaid svg .node rect,
+.mermaid svg .node .basic.label-container,
+.mermaid svg .cluster rect {
+  rx: 5px;
+  ry: 5px;
+}
+/* 1px node borders with slightly fuller 1.5px edges/arrows, like Obsidian */
+.mermaid svg .node rect,
+.mermaid svg .cluster rect {
+  stroke-width: 1px !important;
+}
+.mermaid svg .edge-thickness-normal,
+.mermaid svg .transition {
+  stroke-width: 1.5px !important;
+}
+/* Edge label gaps are cut directly into edge strokes via SVG mask (cutLabelGaps in main.rs) */
+.mermaid svg .labelBkg {
+  background-color: transparent !important;
+}
