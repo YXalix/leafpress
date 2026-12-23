@@ -89,7 +89,6 @@ Content is just a directory of `.md` files in its own private repo, flowing one 
 title: "My Post"
 date: "2026-01-01 12:00"
 tags: [rust]
-category: "notes"
 status: published    # anything else stays out of the frontend
 ---
 
@@ -97,7 +96,7 @@ Body in GFM: tables, task lists, code blocks all work; `$...$` / `$$...$$` math 
 ```
 
 - `posts/**/*.md` → `/posts/<slug>`, `pages/**/*.md` → `/pages/<slug>`, `images/foo.png` → `/images/foo.png`
-- Subdirectories are for organization only — URLs stay flat, slugs are globally unique; `category` defaults to the folder name
+- Subdirectories are for organization only — URLs stay flat, slugs are globally unique; a post with no tags defaults to the folder name as its only tag, falling back to the default tag `未分类` when there is no folder
 
 **Server auto-sync**: at install time choose "clone git repo" as the content source. The server fast-forwards the content dir itself every `content_pull_interval_secs` (default 300, `0` disables) and hot-reloads — no cron job needed. If a sync fails (host key verification, unreachable remote, …), the timestamped error is surfaced in the /admin console instead of only landing in the service log.
 

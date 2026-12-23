@@ -30,7 +30,6 @@ struct FrontMatter {
     slug: Option<String>,
     date: Option<String>,
     tags: Option<Vec<String>>,
-    category: Option<String>,
     status: Option<String>,
 }
 
@@ -137,6 +136,10 @@ fn slugify(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
+/// Tag for posts that end up with no tags at all (no front matter tags, no folder to
+/// fall back on), so every post stays reachable through the tag filter bar
+const DEFAULT_TAG: &str = "未分类";
+
 fn parse_post(raw: &str, path: &Path, root: &Path, kind: ContentKind) -> Option<Post> {
     let matter = Matter::<YAML>::new();
     let parsed = matter.parse(raw);
@@ -149,29 +152,30 @@ fn parse_post(raw: &str, path: &Path, root: &Path, kind: ContentKind) -> Option<
             slug: None,
             date: None,
             tags: None,
-            category: None,
             status: None,
         });
     let stem = path.file_stem()?.to_str()?;
     let slug = fm.slug.clone().unwrap_or_else(|| slugify(stem));
-    // Subdirectories are physical organization only (no URL effect); if front matter omits
-    // category, use the folder name
-    let folder_category = path
-        .parent()
-        .filter(|p| *p != root)
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        .map(str::to_string);
-    let category = fm
-        .category
-        .filter(|c| !c.trim().is_empty())
-        .or(folder_category);
+    let mut tags = fm.tags.unwrap_or_default();
+    // Subdirectories are physical organization only (no URL effect); a post with no tags
+    // at all falls back to the folder name, then to the default tag when there is none.
+    // Pages stay tagless — they never enter the tag filter bar
+    if tags.is_empty() && kind == ContentKind::Post {
+        match path
+            .parent()
+            .filter(|p| *p != root)
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+        {
+            Some(folder) => tags.push(folder.to_string()),
+            None => tags.push(DEFAULT_TAG.to_string()),
+        }
+    }
     let meta = PostMeta {
         title: fm.title.unwrap_or_else(|| slug.clone()),
         slug,
         date: fm.date,
-        tags: fm.tags.unwrap_or_default(),
-        category,
+        tags,
         status: fm.status.unwrap_or_else(|| "published".into()),
         kind,
     };

@@ -33,7 +33,6 @@ pub struct PostMeta {
     pub slug: String,
     pub date: Option<String>,
     pub tags: Vec<String>,
-    pub category: Option<String>,
     /// published / draft / hidden
     pub status: String,
     pub kind: ContentKind,

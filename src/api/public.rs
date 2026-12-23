@@ -108,16 +108,11 @@ pub async fn search(query: String) -> Result<Vec<SearchResult>, ServerFnError> {
     for post in docs {
         let title = post.meta.title.to_lowercase();
         let tags = post.meta.tags.join(" ").to_lowercase();
-        let category = post
-            .meta
-            .category
-            .clone()
-            .unwrap_or_default()
-            .to_lowercase();
         let text = post.text.to_lowercase();
-        if !terms.iter().all(|t| {
-            title.contains(t) || tags.contains(t) || category.contains(t) || text.contains(t)
-        }) {
+        if !terms
+            .iter()
+            .all(|t| title.contains(t) || tags.contains(t) || text.contains(t))
+        {
             continue;
         }
         let mut score = 0i64;
@@ -125,7 +120,7 @@ pub async fn search(query: String) -> Result<Vec<SearchResult>, ServerFnError> {
             if title.contains(t) {
                 score += 100;
             }
-            if tags.contains(t) || category.contains(t) {
+            if tags.contains(t) {
                 score += 20;
             }
             score += text.matches(t.as_str()).count() as i64;

@@ -4,23 +4,23 @@ use crate::api::posts_resource;
 use crate::components::post_card::PostCard;
 use crate::types::PostMeta;
 
-/// Post list page: supports filtering by category
+/// Post list page: supports filtering by tag
 #[component]
 pub fn PostList() -> impl IntoView {
     let posts = posts_resource();
     let filter = RwSignal::new(None::<String>);
 
-    let categories = Memo::new(move |_| {
-        let mut cats: Vec<String> = posts
+    let tags = Memo::new(move |_| {
+        let mut tags: Vec<String> = posts
             .get()
             .and_then(|r| r.ok())
             .unwrap_or_default()
             .iter()
-            .filter_map(|p| p.category.clone())
+            .flat_map(|p| p.tags.iter().cloned())
             .collect();
-        cats.sort();
-        cats.dedup();
-        cats
+        tags.sort();
+        tags.dedup();
+        tags
     });
 
     view! {
@@ -33,7 +33,7 @@ pub fn PostList() -> impl IntoView {
                 "全部"
             </button>
             {move || {
-                categories.get().into_iter().map(|c| {
+                tags.get().into_iter().map(|c| {
                     let c2 = c.clone();
                     let c3 = c.clone();
                     view! {
@@ -54,14 +54,13 @@ pub fn PostList() -> impl IntoView {
                         let cur = filter.get();
                         let filtered: Vec<PostMeta> = list
                             .into_iter()
-                            .filter(|p| match (&cur, &p.category) {
-                                (Some(f), Some(c)) => f == c,
-                                (Some(_), None) => false,
-                                (None, _) => true,
+                            .filter(|p| match &cur {
+                                Some(f) => p.tags.iter().any(|t| t == f),
+                                None => true,
                             })
                             .collect();
                         if filtered.is_empty() {
-                            view! { <p class="muted">"该分类下暂无文章"</p> }.into_any()
+                            view! { <p class="muted">"该标签下暂无文章"</p> }.into_any()
                         } else {
                             filtered.into_iter().map(|m| view! { <PostCard meta=m/> }).collect_view().into_any()
                         }
