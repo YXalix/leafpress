@@ -1827,6 +1827,7 @@ dependencies = [
  "rpassword",
  "rust-embed",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "sqlx",
  "tokio",

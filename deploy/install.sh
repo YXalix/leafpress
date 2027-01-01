@@ -19,6 +19,7 @@ SERVICE="leafpress"
 need=()
 command -v curl >/dev/null || need+=(curl)
 command -v git  >/dev/null || need+=(git)
+command -v xz   >/dev/null || need+=(xz-utils)
 if [ "${#need[@]}" -gt 0 ]; then
   if command -v apt-get >/dev/null; then
     apt-get update -qq && apt-get install -y -qq "${need[@]}"
@@ -67,6 +68,28 @@ ask SITE_ADDR   "Listen address" "0.0.0.0:3000"
 # ---------- Install the binary ----------
 mkdir -p "$INSTALL_DIR/data"   # database dir (explicit location, see database in config.toml)
 install -m 755 "$tmp/leafpress" "$INSTALL_DIR/leafpress"
+
+# Typst CLI for /resume.pdf (static musl build; LeafPress itself stays a single binary).
+TYPST_VERSION="${TYPST_VERSION:-0.15.1}"
+case "$(uname -m)" in
+  x86_64)  typst_target=x86_64-unknown-linux-musl ;;
+  aarch64) typst_target=aarch64-unknown-linux-musl ;;
+esac
+installed_typst_ver=$("$INSTALL_DIR/bin/typst" --version 2>/dev/null | awk '{print $2}' || true)
+if [ "$installed_typst_ver" != "$TYPST_VERSION" ]; then
+  echo ">> Downloading Typst $TYPST_VERSION ($typst_target)"
+  if curl -fSL --progress-bar \
+      "https://github.com/typst/typst/releases/download/v$TYPST_VERSION/typst-$typst_target.tar.xz" \
+      -o "$tmp/typst.tar.xz" \
+    && tar -xJf "$tmp/typst.tar.xz" -C "$tmp"; then
+    mkdir -p "$INSTALL_DIR/bin"
+    install -m 755 "$tmp/typst-$typst_target/typst" "$INSTALL_DIR/bin/typst"
+  else
+    echo "!! Typst download failed — blog still works, /resume.pdf unavailable until Typst is installed" >&2
+  fi
+fi
+# Remove any leftover experimental headless browser directory from earlier installer runs.
+rm -rf "$INSTALL_DIR/chrome-headless-shell"
 
 # CLI on PATH: a wrapper that pins the config location, so `leafpress doctor/passwd/update`
 # works from any cwd. /usr/local/bin is in the default PATH (also sudo's secure_path) on
@@ -167,6 +190,7 @@ site_name = "$SITE_NAME"
 admin_password = "$ADMIN_PASSWORD"
 content_dir = "$CONTENT_DIR_FINAL"
 database = "$INSTALL_DIR/data/site.db"
+typst_bin = "$INSTALL_DIR/bin/typst"
 EOF
   echo ">> Generated $INSTALL_DIR/config.toml (database: $INSTALL_DIR/data/site.db)"
 fi

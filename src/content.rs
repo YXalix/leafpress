@@ -14,6 +14,8 @@ pub type SharedIndex = Arc<RwLock<ContentIndex>>;
 pub struct ContentIndex {
     pub posts: Vec<Post>,
     pub pages: Vec<Post>,
+    pub resume: Option<crate::resume::ResumeDoc>,
+    pub resume_error: Option<String>,
 }
 
 pub struct Post {
@@ -241,6 +243,8 @@ fn collect_md_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 pub fn scan(content_dir: &Path) -> Result<ContentIndex> {
     let mut posts = Vec::new();
     let mut pages = Vec::new();
+    let mut resume = None;
+    let mut resume_error = None;
     for (kind, sub) in [(ContentKind::Post, "posts"), (ContentKind::Page, "pages")] {
         let dir = content_dir.join(sub);
         let mut files = Vec::new();
@@ -263,6 +267,12 @@ pub fn scan(content_dir: &Path) -> Result<ContentIndex> {
                 continue;
             }
             seen.insert(post.meta.slug.clone(), path.clone());
+            if kind == ContentKind::Page && post.meta.slug == "resume" && !post.meta.is_draft() {
+                match crate::resume::parse_resume(&raw) {
+                    Ok(doc) => resume = Some(doc),
+                    Err(e) => resume_error = Some(e.to_string()),
+                }
+            }
             match kind {
                 ContentKind::Post => posts.push(post),
                 ContentKind::Page => pages.push(post),
@@ -271,7 +281,12 @@ pub fn scan(content_dir: &Path) -> Result<ContentIndex> {
     }
     posts.sort_by_key(|p| std::cmp::Reverse(sort_key(p)));
     pages.sort_by(|a, b| a.meta.slug.cmp(&b.meta.slug));
-    Ok(ContentIndex { posts, pages })
+    Ok(ContentIndex {
+        posts,
+        pages,
+        resume,
+        resume_error,
+    })
 }
 
 /// Watch the content dir; fully rescan on any change (few files, negligible cost) to

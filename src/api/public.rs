@@ -2,6 +2,7 @@
 
 use leptos::prelude::*;
 
+use crate::resume::ResumeDoc;
 use crate::types::{PostMeta, PostView, SearchResult};
 
 #[cfg(feature = "ssr")]
@@ -63,6 +64,16 @@ pub async fn get_page(slug: String) -> Result<Option<PostView>, ServerFnError> {
     let index = state.index.read();
     // hidden pages are excluded from listings but remain directly accessible via URL (e.g. resume)
     find_view(&index.pages, |p| p.meta.slug == slug && !p.meta.is_draft())
+}
+
+#[server]
+pub async fn get_resume() -> Result<Option<ResumeDoc>, ServerFnError> {
+    let state = expect_context::<AppState>();
+    let index = state.index.read();
+    if let Some(err) = &index.resume_error {
+        return Err(ServerFnError::new(format!("简历内容格式有误：{err}")));
+    }
+    Ok(index.resume.clone())
 }
 
 /// Builds a snippet of CONTEXT chars before/after the first body hit; falls back to the opening when the body has no hit

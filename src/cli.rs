@@ -299,6 +299,9 @@ pub async fn doctor() -> bool {
     println!("Content dir ({}):", cfg.content_dir);
     check_content(&mut r, &cfg).await;
 
+    println!("Resume PDF:");
+    check_resume_pdf(&mut r, &cfg);
+
     println!("Database ({}):", cfg.database);
     check_database(&mut r, &cfg).await;
 
@@ -529,6 +532,42 @@ async fn check_database(r: &mut Report, cfg: &Config) {
         Err(e) => r.fail(format!("Database query failed: {e}")),
     }
     pool.close().await;
+}
+
+fn check_resume_pdf(r: &mut Report, cfg: &Config) {
+    let content = PathBuf::from(&cfg.content_dir);
+    let resume_md = content.join("pages/resume.md");
+    if !resume_md.is_file() {
+        r.info("No pages/resume.md — resume page/PDF not configured");
+        return;
+    }
+    let dir = content.join("resume");
+    for file in ["main.typ", "template.typ"] {
+        if !dir.join(file).is_file() {
+            r.warn(format!(
+                "Missing {} — /resume.pdf cannot compile",
+                dir.join(file).display()
+            ));
+            return;
+        }
+    }
+    let bin = crate::api::resume::resolve_typst_bin(&cfg.typst_bin);
+    match Command::new(&bin).arg("--version").output() {
+        Ok(out) if out.status.success() => {
+            let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            r.ok(format!("{ver} ({})", bin.display()));
+            if dir.join("fonts").is_dir() {
+                r.ok("Bundled resume/fonts directory exists");
+            } else {
+                r.warn("Missing resume/fonts/ — PDF font rendering may fall back");
+            }
+        }
+        Ok(_) => r.warn(format!("{} --version failed", bin.display())),
+        Err(e) => r.warn(format!(
+            "Typst not found at {} ({e}) — /resume.pdf unavailable; re-run deploy/install.sh or set typst_bin",
+            bin.display()
+        )),
+    }
 }
 
 fn check_assets(r: &mut Report) {

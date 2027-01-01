@@ -22,3 +22,8 @@ admin_password = "changeme"
 #   curl -T <file> -H "X-Upload-Token: <token>" https://<host>/f/docs/<name>       # upload into a subdirectory
 #   curl -X DELETE -H "X-Upload-Token: <token>" https://<host>/f/docs/<name>       # delete
 # files_max_mb = 200                    # PUT size cap in MB; 0 = unlimited
+
+# 简历 PDF（/pages/resume 网页 + /resume.pdf 下载）：用内容仓库 resume/ 下的 Typst 模板编译。
+# deploy/install.sh 会把 Typst 装到 <安装目录>/bin/typst，默认 "typst" 也能自动找到该目录。
+# typst_bin = "typst"                   # 也可填绝对路径，如 "/opt/leafpress/bin/typst"
+

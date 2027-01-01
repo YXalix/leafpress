@@ -6,6 +6,7 @@ pub mod not_found;
 pub mod page_view;
 pub mod post_detail;
 pub mod post_list;
+pub mod resume;
 pub mod search;
 
 use leptos::prelude::*;

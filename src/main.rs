@@ -430,6 +430,7 @@ async fn serve() -> anyhow::Result<()> {
     let pool = leafpress::db::init(&config.database).await?;
     let content_dir = std::path::PathBuf::from(&config.content_dir);
     let images_dir = content_dir.join("images");
+    let resume_assets_dir = content_dir.join("resume/figures");
     // Public file-sharing dir (decoupled from content); created up front so both the
     // /f download service and PUT uploads always find it
     let files_dir = std::path::PathBuf::from(&config.files_dir);
@@ -465,6 +466,15 @@ async fn serve() -> anyhow::Result<()> {
     let app = Router::new()
         // Map the content repo's images/ dir to /images/; markdown references it as ![alt](/images/xxx.png)
         .nest_service("/images", tower_http::services::ServeDir::new(images_dir))
+        // Resume icons and optional photo live in content/resume/figures/
+        .nest_service(
+            "/resume-assets",
+            tower_http::services::ServeDir::new(resume_assets_dir),
+        )
+        .route(
+            "/resume.pdf",
+            axum::routing::get(leafpress::api::resume_pdf),
+        )
         // Public file sharing: GET (and HEAD) stream files_dir at /f/<rel path> —
         // subdirectories included; PUT uploads (creating parent dirs as needed) and
         // DELETE removes are token-gated (src/api/files.rs). Downloads need no auth.

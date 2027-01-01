@@ -26,6 +26,9 @@ pub struct Config {
     pub files_upload_token: Option<String>,
     /// Upload size cap in MB; 0 = unlimited. Applied to PUT /f/<name> only.
     pub files_max_mb: u64,
+    /// Typst executable used to build /resume.pdf. Bare names search PATH, then
+    /// <leafpress binary dir>/bin/<name> (where deploy/install.sh installs it).
+    pub typst_bin: String,
 }
 
 impl Default for Config {
@@ -40,6 +43,7 @@ impl Default for Config {
             files_dir: "files".into(),
             files_upload_token: None,
             files_max_mb: 200,
+            typst_bin: "typst".into(),
         }
     }
 }

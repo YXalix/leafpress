@@ -5,12 +5,16 @@ mod feedback;
 mod files;
 mod git;
 mod public;
+#[cfg(feature = "ssr")]
+pub(crate) mod resume;
 
 pub use admin::*;
 pub use feedback::*;
 pub use files::*;
 pub use git::*;
 pub use public::*;
+#[cfg(feature = "ssr")]
+pub use resume::resume_pdf;
 
 use leptos::prelude::*;
 
