@@ -1,14 +1,15 @@
 //! Admin git console: branch/ahead/behind status, auto-pull & proxy info, dual-pane diff
-//! viewer with in-place editing, pull, commit+push. The whole /admin page is this console.
+//! viewer with in-place editing, per-file discard, pull, commit+push. The whole /admin
+//! page is this console.
 
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 
 use super::{login_prompt, AdminFiles};
 use crate::api::{
-    admin_git_commit_push, admin_git_diff, admin_git_pull, admin_git_read_file,
-    admin_git_save_file, admin_git_stage, admin_git_stage_all, admin_git_status, admin_git_unstage,
-    admin_git_update_line, admin_logout,
+    admin_git_commit_push, admin_git_diff, admin_git_discard, admin_git_pull,
+    admin_git_read_file, admin_git_save_file, admin_git_stage, admin_git_stage_all,
+    admin_git_status, admin_git_unstage, admin_git_update_line, admin_logout,
 };
 use crate::types::{DiffCell, DiffLineKind, DiffRow, FileDiff, GitOp};
 
@@ -103,9 +104,9 @@ fn cell_view(cell: &Option<DiffCell>, segs: Option<Segments>) -> impl IntoView {
     }
 }
 
-/// One changed file: header (status chip + staged badge + path + stats + stage/edit buttons)
-/// and dual-pane diff rows. Working-tree lines are click-to-edit inline (Enter/blur saves,
-/// Esc cancels); the whole-file textarea editor remains available via 编辑全文.
+/// One changed file: header (status chip + staged badge + path + stats + stage/edit/discard
+/// buttons) and dual-pane diff rows. Working-tree lines are click-to-edit inline (Enter/blur
+/// saves, Esc cancels); the whole-file textarea editor remains available via 编辑全文.
 #[component]
 fn FileDiffView(
     file: FileDiff,
@@ -131,6 +132,26 @@ fn FileDiffView(
         _ => ("修改", "badge"),
     };
     let can_edit = status != "deleted";
+    // Discard wording per status. A file HEAD has never seen ("added": untracked, or
+    // staged but not committed) is deleted outright; a tracked one goes back to HEAD,
+    // which undoes its edits or its deletion — nothing is left to commit either way
+    let (discard_label, discard_confirm, discard_done) = match status.as_str() {
+        "added" => (
+            "删除",
+            format!("确认删除 {path}？该文件尚未提交，删除后不可恢复。"),
+            format!("已删除 {path}"),
+        ),
+        "deleted" => (
+            "还原",
+            format!("确认还原 {path}？将恢复到最近一次提交的版本。"),
+            format!("已还原 {path}"),
+        ),
+        _ => (
+            "丢弃改动",
+            format!("确认丢弃 {path} 的全部改动？将还原到最近一次提交，已暂存的改动一并撤销，不可恢复。"),
+            format!("已丢弃 {path} 的改动"),
+        ),
+    };
     let mut stat_add = 0usize;
     let mut stat_del = 0usize;
     for row in &rows {
@@ -284,6 +305,30 @@ fn FileDiffView(
                     }
                     Err(e) => feedback.set(Some((true, e.to_string()))),
                 }
+            })
+        }
+    };
+
+    let on_discard = {
+        let path = path.clone();
+        move |ev: leptos::ev::MouseEvent| {
+            ev.prevent_default();
+            if !window().confirm_with_message(&discard_confirm).unwrap_or(false) {
+                return;
+            }
+            busy.set(true);
+            let path = path.clone();
+            let done = discard_done.clone();
+            leptos::task::spawn_local(async move {
+                let result = admin_git_discard(path).await;
+                busy.set(false);
+                match result {
+                    Ok(()) => {
+                        feedback.set(Some((false, done)));
+                        refresh.update(|n| *n += 1);
+                    }
+                    Err(e) => feedback.set(Some((true, e.to_string()))),
+                }
             });
         }
     };
@@ -319,6 +364,13 @@ fn FileDiffView(
                         </button>
                     }
                 })}
+                <button
+                    class="button-secondary diff-edit-btn button-danger"
+                    disabled=move || busy.get()
+                    on:click=on_discard
+                >
+                    {discard_label}
+                </button>
             </summary>
             <div class="diff-scroll">
                 <div class="diff-grid-head">

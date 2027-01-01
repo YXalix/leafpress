@@ -1,5 +1,5 @@
-//! Admin API: git operations on the content repo (status / diff / pull / commit+push / file edit).
-//! All guarded by the same admin session — no separate permission model.
+//! Admin API: git operations on the content repo (status / diff / pull / commit+push / file edit
+//! / per-file discard). All guarded by the same admin session — no separate permission model.
 
 use leptos::prelude::*;
 
@@ -561,6 +561,81 @@ pub async fn admin_git_unstage(path: String) -> Result<(), ServerFnError> {
     Ok(())
 }
 
+/// Pathspec that names exactly `path`. git reads the path arguments of add/rm/clean/
+/// restore as glob patterns, so a file name containing `[`, `*` or `?` would also
+/// match other files that happen to fit the pattern
+#[cfg(feature = "ssr")]
+fn literal_pathspec(path: &str) -> String {
+    format!(":(literal){path}")
+}
+
+/// Whether HEAD holds a file at this repo-relative path (false on a repo without
+/// commits). `HEAD:<path>` is taken literally by git, so glob characters in a file
+/// name are no trouble
+#[cfg(feature = "ssr")]
+fn tracked_in_head(dir: &std::path::Path, path: &str) -> Result<bool, ServerFnError> {
+    let probe = crate::util::git_command(dir, &["cat-file", "-e", &format!("HEAD:{path}")])
+        .output()
+        .map_err(|e| ServerFnError::new(format!("无法运行 git: {e}")))?;
+    Ok(probe.status.success())
+}
+
+/// Discards every uncommitted change to one repo-relative path. A file HEAD knows is
+/// put back to its committed state in both index and working tree (a modified, a
+/// staged and a deleted file alike); a path HEAD has never seen — an untracked file
+/// such as .DS_Store, or a new file staged but not committed — is dropped from the
+/// index and deleted. The removal goes through `git clean`, which only ever touches
+/// untracked files git itself lists inside the worktree, so the path stays confined
+/// to the repo however it is spelled (symlinked directories included)
+#[cfg(feature = "ssr")]
+fn discard_path(dir: &std::path::Path, path: &str) -> Result<(), ServerFnError> {
+    validate_rel_path(path)?;
+    let pathspec = literal_pathspec(path);
+    let pathspec = pathspec.as_str();
+    if tracked_in_head(dir, path)? {
+        run_git(
+            dir,
+            &[
+                "restore",
+                "--source=HEAD",
+                "--staged",
+                "--worktree",
+                "--",
+                pathspec,
+            ],
+        )?;
+    } else {
+        // --force only lifts rm's staged-content check; with --cached the working-tree
+        // file is left alone for clean to remove, and --ignore-unmatch covers plain
+        // untracked files that were never staged
+        run_git(
+            dir,
+            &[
+                "rm",
+                "--cached",
+                "--quiet",
+                "--ignore-unmatch",
+                "--force",
+                "--",
+                pathspec,
+            ],
+        )?;
+        run_git(dir, &["clean", "--force", "--quiet", "--", pathspec])?;
+    }
+    Ok(())
+}
+
+/// Discards every uncommitted change to one repo-relative path ([discard_path]): the
+/// per-file 清理 next to stage. The file watcher hot-reloads the restored/deleted
+/// content, as it does for the editor
+#[server]
+pub async fn admin_git_discard(path: String) -> Result<(), ServerFnError> {
+    let state = expect_context::<AppState>();
+    require_admin(&state).await?;
+    let dir = git_repo(&state)?;
+    discard_path(&dir, &path)
+}
+
 /// Stages everything (`git add -A`) — the one-click flow
 #[server]
 pub async fn admin_git_stage_all() -> Result<(), ServerFnError> {
@@ -645,4 +720,172 @@ pub async fn admin_git_commit_push(message: String) -> Result<String, ServerFnEr
     };
     log.push_str(&track_sync(&state.git_last_error, pushed)?);
     Ok(log)
+}
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests {
+    use super::*;
+
+    /// Fresh git repo in a unique temp dir (removed on drop), HEAD holding `files`.
+    /// Drives git through [run_git] exactly like the server does
+    struct TempRepo(std::path::PathBuf);
+
+    impl TempRepo {
+        fn new(files: &[(&str, &str)]) -> Self {
+            static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "leafpress-git-test-{}-{seq}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let repo = Self(dir);
+            run_git(&repo.0, &["init", "--quiet"]).unwrap();
+            // hermetic untracked listing: ignore rules inherited from the user's global
+            // config must not hide fixture files (.DS_Store is a common one)
+            run_git(&repo.0, &["config", "core.excludesFile", "/dev/null"]).unwrap();
+            for (path, content) in files {
+                repo.write(path, content);
+            }
+            run_git(&repo.0, &["add", "-A"]).unwrap();
+            run_git(
+                &repo.0,
+                &[
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@localhost",
+                    "commit",
+                    "--quiet",
+                    "-m",
+                    "init",
+                ],
+            )
+            .unwrap();
+            repo
+        }
+
+        fn write(&self, path: &str, content: &str) {
+            let full = self.0.join(path);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, content).unwrap();
+        }
+
+        fn exists(&self, path: &str) -> bool {
+            self.0.join(path).exists()
+        }
+
+        fn read(&self, path: &str) -> String {
+            std::fs::read_to_string(self.0.join(path)).unwrap()
+        }
+
+        /// `git status --porcelain` for one path (run_git trims the leading column
+        /// space); empty once nothing differs from HEAD
+        fn status(&self, path: &str) -> String {
+            run_git(
+                &self.0,
+                &["status", "--porcelain", "--", &literal_pathspec(path)],
+            )
+            .unwrap()
+        }
+    }
+
+    impl Drop for TempRepo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn discard_deletes_untracked_file() {
+        let repo = TempRepo::new(&[("posts/a.md", "a\n")]);
+        repo.write(".DS_Store", "\0junk");
+        assert_eq!(repo.status(".DS_Store"), "?? .DS_Store");
+        discard_path(&repo.0, ".DS_Store").unwrap();
+        assert!(!repo.exists(".DS_Store"));
+        assert_eq!(repo.status(".DS_Store"), "");
+        assert_eq!(repo.status("posts/a.md"), "");
+    }
+
+    #[test]
+    fn discard_deletes_one_file_of_an_untracked_dir_and_leaves_the_rest() {
+        let repo = TempRepo::new(&[("a.md", "a\n")]);
+        repo.write("newdir/x.md", "x\n");
+        repo.write("newdir/y.md", "y\n");
+        discard_path(&repo.0, "newdir/x.md").unwrap();
+        assert!(!repo.exists("newdir/x.md"));
+        assert_eq!(repo.read("newdir/y.md"), "y\n");
+    }
+
+    #[test]
+    fn discard_deletes_staged_new_file_from_index_and_worktree() {
+        let repo = TempRepo::new(&[("posts/a.md", "a\n")]);
+        repo.write("posts/new.md", "v1\n");
+        run_git(&repo.0, &["add", "--", "posts/new.md"]).unwrap();
+        // edited again after staging: rm --cached alone would refuse this without --force
+        repo.write("posts/new.md", "v2\n");
+        assert_eq!(repo.status("posts/new.md"), "AM posts/new.md");
+        discard_path(&repo.0, "posts/new.md").unwrap();
+        assert!(!repo.exists("posts/new.md"));
+        assert_eq!(
+            run_git(&repo.0, &["ls-files", "--", "posts/new.md"]).unwrap(),
+            ""
+        );
+    }
+
+    #[test]
+    fn discard_restores_modified_file_in_index_and_worktree() {
+        let repo = TempRepo::new(&[("posts/a.md", "v1\n")]);
+        repo.write("posts/a.md", "v2\n");
+        run_git(&repo.0, &["add", "--", "posts/a.md"]).unwrap();
+        repo.write("posts/a.md", "v3\n");
+        assert_eq!(repo.status("posts/a.md"), "MM posts/a.md");
+        discard_path(&repo.0, "posts/a.md").unwrap();
+        assert_eq!(repo.read("posts/a.md"), "v1\n");
+        assert_eq!(repo.status("posts/a.md"), "");
+    }
+
+    #[test]
+    fn discard_restores_deleted_file() {
+        let repo = TempRepo::new(&[("posts/a.md", "a\n")]);
+        run_git(&repo.0, &["rm", "--quiet", "--", "posts/a.md"]).unwrap();
+        assert_eq!(repo.status("posts/a.md"), "D  posts/a.md");
+        discard_path(&repo.0, "posts/a.md").unwrap();
+        assert_eq!(repo.read("posts/a.md"), "a\n");
+        assert_eq!(repo.status("posts/a.md"), "");
+    }
+
+    #[test]
+    fn discard_matches_file_names_literally() {
+        let repo = TempRepo::new(&[("b1.md", "tracked\n")]);
+        // read as a glob, b[1].md also names b1.md — the tracked neighbour must survive
+        repo.write("b[1].md", "brackets\n");
+        discard_path(&repo.0, "b[1].md").unwrap();
+        assert!(!repo.exists("b[1].md"));
+        assert_eq!(repo.read("b1.md"), "tracked\n");
+        assert_eq!(repo.status("b1.md"), "");
+    }
+
+    #[test]
+    fn discard_rejects_paths_outside_the_repo() {
+        let repo = TempRepo::new(&[("a.md", "a\n")]);
+        assert!(discard_path(&repo.0, "../outside.md").is_err());
+        assert!(discard_path(&repo.0, "/etc/passwd").is_err());
+        assert_eq!(repo.status("a.md"), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discard_does_not_follow_a_symlinked_dir_out_of_the_worktree() {
+        let repo = TempRepo::new(&[("a.md", "a\n")]);
+        // any managed temp dir will do as the outside target
+        let outside = TempRepo::new(&[("x.md", "x\n")]);
+        std::os::unix::fs::symlink(&outside.0, repo.0.join("link")).unwrap();
+        // link/x.md resolves on disk to outside/x.md, but git lists `link` itself as
+        // one untracked entry and never descends into it
+        discard_path(&repo.0, "link/x.md").unwrap();
+        assert_eq!(outside.read("x.md"), "x\n");
+    }
 }

@@ -121,7 +121,7 @@ pub fn AdminFiles() -> impl IntoView {
                                                             {f.modified.clone()}
                                                         </span>
                                                         <button
-                                                            class="button-secondary files-del"
+                                                            class="button-secondary files-del button-danger"
                                                             title=format!("删除 {}", f.path)
                                                             disabled=move || busy.get()
                                                             on:click=move |_| {
